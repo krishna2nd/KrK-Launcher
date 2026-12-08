@@ -22,28 +22,25 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.tilelauncher.tv.data.Headline
+import com.tilelauncher.tv.data.TickerItem
+import java.util.Locale
 
 /**
- * The moving banner: headlines from every configured feed scroll continuously
- * across a strip at the top of the home screen.
+ * The moving banner. Every ticker item (news headline, scraped quote, market price) is its
+ * own chip, so up/down changes keep their colour while the strip scrolls.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun NewsBanner(
-    headlines: List<Headline>,
-    extraLines: List<String>,
+    items: List<TickerItem>,
     speedDp: Float,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenLink: (String) -> Unit = {}
 ) {
     val colors = LocalLauncherColors.current
-    val ticker = (extraLines + headlines.map { "${it.source} · ${it.title}" })
-        .filter { it.isNotBlank() }
-        .joinToString(separator = "      •      ")
-        .ifBlank { "No headlines yet — add RSS feeds in Customize → Banner" }
+    val visible = items.filter { it.text.isNotBlank() }.take(80)
 
     Row(
         modifier = modifier
@@ -68,22 +65,89 @@ fun NewsBanner(
                 .background(colors.down.copy(alpha = 0.85f)),
             contentAlignment = Alignment.Center
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 Box(Modifier.size(7.dp).clip(CircleShape).background(Color.White))
-                Text("LIVE", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Text(
+                    "LIVE",
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp
+                )
             }
         }
-        Text(
-            text = ticker,
-            color = colors.text,
-            fontSize = 15.sp,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Visible,
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 14.dp)
-                .basicMarquee(iterations = Int.MAX_VALUE, velocity = speedDp.dp, initialDelayMillis = 0)
-        )
+        if (visible.isEmpty()) {
+            Text(
+                "No ticker items yet — add a source in Customize → Banner",
+                color = colors.textMuted,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 14.dp)
+            )
+        } else {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 14.dp)
+                    .basicMarquee(
+                        iterations = Int.MAX_VALUE,
+                        velocity = speedDp.dp,
+                        initialDelayMillis = 0
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
+                visible.forEachIndexed { index, item ->
+                    if (index > 0) {
+                        Text("•", color = colors.textMuted.copy(alpha = 0.7f), fontSize = 13.sp)
+                    }
+                    TickerChip(item = item, onOpenLink = onOpenLink)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TickerChip(item: TickerItem, onOpenLink: (String) -> Unit) {
+    val colors = LocalLauncherColors.current
+    val link = item.href
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        modifier = Modifier
+            .then(
+                if (link != null) Modifier.pointerTap { onOpenLink(link) } else Modifier
+            )
+    ) {
+        if (item.label.isNotBlank()) {
+            Text(
+                item.label,
+                color = if (item.value.isNotBlank()) colors.textMuted else colors.text,
+                fontSize = 14.sp,
+                maxLines = 1
+            )
+        }
+        if (item.value.isNotBlank()) {
+            Text(
+                item.value,
+                color = colors.text,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+        }
+        val change = item.change
+        if (change != null) {
+            Text(
+                text = String.format(Locale.US, "%+.2f%%", change),
+                color = if (change >= 0) colors.up else colors.down,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+        }
     }
 }

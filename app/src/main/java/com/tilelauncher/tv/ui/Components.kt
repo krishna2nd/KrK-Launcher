@@ -3,6 +3,7 @@ package com.tilelauncher.tv.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -14,12 +15,15 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -32,6 +36,9 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
@@ -42,6 +49,50 @@ import androidx.compose.ui.unit.sp
 /** Center / OK / Enter all select on a TV remote. */
 internal fun isSelectKey(key: Key): Boolean =
     key == Key.Enter || key == Key.NumPadEnter || key == Key.DirectionCenter
+
+/**
+ * Mouse (and touchpad) activation for anything that was built for the remote.
+ *
+ * Compose focusables ignore pointer input, which is why a mouse could not click or
+ * focus tiles. This adds a hand cursor on hover and turns a click into
+ * "focus me, then activate" so the D-pad/keyboard carry on from where the mouse clicked.
+ */
+internal fun Modifier.pointerTap(
+    enabled: Boolean = true,
+    onTap: () -> Unit
+): Modifier = composed {
+    val current by rememberUpdatedState(onTap)
+    if (!enabled) {
+        this
+    } else {
+        this
+            .pointerHoverIcon(PointerIcon.Hand)
+            .pointerInput(Unit) {
+                detectTapGestures(onTap = { current() })
+            }
+    }
+}
+
+/**
+ * Tracks whether a text field currently owns the keyboard, so single-key launcher
+ * shortcuts (C, MENU) don't fire while the user is typing a URL or widget code.
+ */
+internal object TextInputState {
+    private val focused = mutableSetOf<Any>()
+
+    var editing by mutableStateOf(false)
+        private set
+
+    fun set(id: Any, isFocused: Boolean) {
+        if (isFocused) focused.add(id) else focused.remove(id)
+        editing = focused.isNotEmpty()
+    }
+
+    fun release(id: Any) {
+        focused.remove(id)
+        editing = focused.isNotEmpty()
+    }
+}
 
 /** A focusable TV tile: D-pad focus highlight, OK to activate, MENU for context actions. */
 @Composable
@@ -56,6 +107,8 @@ fun TvTile(
 ) {
     val colors = LocalLauncherColors.current
     var focused by remember { mutableStateOf(false) }
+    val focus = remember(focusRequester) { focusRequester ?: FocusRequester() }
+    val currentClick by rememberUpdatedState(onClick)
     val shape = RoundedCornerShape(16.dp)
     val ring = borderColor ?: colors.focusRing
 
@@ -73,9 +126,13 @@ fun TvTile(
                 color = if (focused) ring else colors.divider,
                 shape = shape
             )
-            .focusRequester(focusRequester ?: remember { FocusRequester() })
+            .focusRequester(focus)
             .onFocusChanged { focused = it.isFocused }
             .focusable()
+            .pointerTap {
+                runCatching { focus.requestFocus() }
+                currentClick()
+            }
             .onKeyEvent { event ->
                 if (event.type != KeyEventType.KeyUp) return@onKeyEvent false
                 when {
@@ -104,6 +161,8 @@ fun TvButton(
 ) {
     val colors = LocalLauncherColors.current
     var focused by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    val currentClick by rememberUpdatedState(onClick)
     val bg = when {
         !enabled -> colors.surface.copy(alpha = 0.5f)
         primary -> colors.accent
@@ -123,8 +182,13 @@ fun TvButton(
                 },
                 shape = RoundedCornerShape(10.dp)
             )
+            .focusRequester(focus)
             .onFocusChanged { focused = it.isFocused }
             .focusable(enabled)
+            .pointerTap(enabled) {
+                runCatching { focus.requestFocus() }
+                currentClick()
+            }
             .onKeyEvent { event ->
                 if (event.type == KeyEventType.KeyUp && isSelectKey(event.key) && enabled) {
                     onClick(); true
@@ -203,7 +267,7 @@ fun SectionLabel(text: String) {
     )
 }
 
-/** Remote-friendly text field (the TV keyboard appears on focus). */
+/** Remote-friendly text field: D-pad to focus, click to focus, hardware keyboard to type. */
 @Composable
 fun TvTextField(
     label: String,
@@ -217,6 +281,10 @@ fun TvTextField(
 ) {
     val colors = LocalLauncherColors.current
     var focused by remember { mutableStateOf(false) }
+    val fieldId = remember { Any() }
+    DisposableEffect(fieldId) {
+        onDispose { TextInputState.release(fieldId) }
+    }
     androidx.compose.foundation.layout.Column(modifier = modifier) {
         Text(label, color = colors.textMuted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 4.dp))
         BasicTextField(
@@ -244,7 +312,10 @@ fun TvTextField(
                     if (focused) colors.focusRing else colors.divider,
                     RoundedCornerShape(8.dp)
                 )
-                .onFocusChanged { focused = it.isFocused }
+                .onFocusChanged {
+                    focused = it.isFocused
+                    TextInputState.set(fieldId, it.isFocused)
+                }
                 .padding(horizontal = 10.dp, vertical = 8.dp)
         )
     }

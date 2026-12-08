@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -38,10 +36,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tilelauncher.tv.LauncherState
@@ -50,15 +47,26 @@ import com.tilelauncher.tv.data.Tile
 import com.tilelauncher.tv.data.TileKind
 import com.tilelauncher.tv.web.WebWidget
 import kotlinx.coroutines.delay
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
+/** Overlays the home screen can show. */
 private sealed interface Overlay {
     data object None : Overlay
     data object Customize : Overlay
+    data object Alerts : Overlay
+    data object AllApps : Overlay
     data class Folder(val tile: Tile) : Overlay
     data class WebFull(val tile: Tile) : Overlay
+}
+
+/** Customize tabs, so the status bar and the bottom bar can deep-link into one. */
+object CustomizeTab {
+    const val LAYOUT = 0
+    const val PAGES = 1
+    const val TILES = 2
+    const val BANNER = 3
+    const val BOTTOM = 4
+    const val WIDGETS = 5
+    const val BACKUP = 6
 }
 
 @Composable
@@ -66,8 +74,14 @@ fun HomeScreen(state: LauncherState) {
     val config by state.store.state.collectAsState()
     val colors = LocalLauncherColors.current
     var overlay by remember { mutableStateOf<Overlay>(Overlay.None) }
+    var customizeTab by remember { mutableStateOf(CustomizeTab.LAYOUT) }
     var editTile by remember { mutableStateOf<Tile?>(null) }
+    var page by remember { mutableStateOf(0) }
+    var refreshBusy by remember { mutableStateOf(false) }
     val firstFocus = remember { FocusRequester() }
+
+    val pages = config.pages.coerceIn(1, Tile.MAX_PAGES)
+    LaunchedEffect(pages) { if (page >= pages) page = pages - 1 }
 
     LaunchedEffect(Unit) { state.seedIfEmpty() }
 
@@ -75,17 +89,32 @@ fun HomeScreen(state: LauncherState) {
         .filter { it.kind == TileKind.MARKET }
         .flatMap { it.symbols }
         .joinToString(",")
-    LaunchedEffect(config.banner.feeds, config.banner.refreshMinutes) { state.newsLoop() }
-    LaunchedEffect(marketKey, config.marketRefreshSeconds) { state.marketLoop() }
-    LaunchedEffect(overlay) {
+    LaunchedEffect(state.refreshSignal, config.banner) { state.tickerLoop() }
+    LaunchedEffect(state.refreshSignal, marketKey, config.marketRefreshSeconds) { state.marketLoop() }
+    LaunchedEffect(state.refreshSignal, config.bottomBar.slots) { state.slotLoop() }
+    LaunchedEffect(overlay, page) {
         if (overlay == Overlay.None) {
-            delay(180)
+            delay(160)
             runCatching { firstFocus.requestFocus() }
         }
     }
+    LaunchedEffect(state.refreshSignal) {
+        refreshBusy = true
+        delay(1_400)
+        refreshBusy = false
+    }
+
+    fun openCustomize(tab: Int, tile: Tile? = null) {
+        customizeTab = tab
+        editTile = tile
+        overlay = Overlay.Customize
+    }
 
     BackHandler(enabled = true) {
-        if (overlay != Overlay.None) overlay = Overlay.None
+        if (overlay != Overlay.None) {
+            overlay = Overlay.None
+            editTile = null
+        }
     }
 
     Box(
@@ -100,74 +129,154 @@ fun HomeScreen(state: LauncherState) {
                     )
                 )
             )
-            .onPreviewKeyEvent { event ->
-                val opensCustomize = event.key == Key.Menu || event.key == Key.C
-                if (event.type == KeyEventType.KeyUp && opensCustomize && overlay == Overlay.None) {
-                    overlay = Overlay.Customize
-                    true
-                } else {
-                    false
+            .onKeyEvent { event ->
+                if (event.type != KeyEventType.KeyUp) return@onKeyEvent false
+                val editingText = TextInputState.editing
+                when {
+                    // Esc is what a hardware keyboard reaches for; treat it like Back.
+                    overlay != Overlay.None && event.key == Key.Escape -> {
+                        overlay = Overlay.None
+                        editTile = null
+                        true
+                    }
+                    overlay != Overlay.None || editingText -> false
+                    // Page up/down (and the channel keys many TV remotes have) flip pages.
+                    event.key == Key.PageUp || event.key == Key.ChannelUp ||
+                        event.key == Key.MoveHome -> {
+                        page = (page - 1).coerceAtLeast(0)
+                        true
+                    }
+                    event.key == Key.PageDown || event.key == Key.ChannelDown ||
+                        event.key == Key.MoveEnd -> {
+                        page = (page + 1).coerceAtMost(pages - 1)
+                        true
+                    }
+                    event.key == Key.Menu || event.key == Key.C -> {
+                        openCustomize(CustomizeTab.LAYOUT)
+                        true
+                    }
+                    event.key == Key.A -> {
+                        overlay = Overlay.AllApps
+                        true
+                    }
+                    else -> false
                 }
             }
     ) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 22.dp)) {
-            Header(config = config, onCustomize = { overlay = Overlay.Customize })
+        Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 16.dp)) {
+            StatusBar(
+                showClock = config.showClock,
+                clockSeconds = config.clockSeconds,
+                sessions = config.sessions,
+                refreshBusy = refreshBusy,
+                onOpenAlerts = { overlay = Overlay.Alerts },
+                onOpenAllApps = { overlay = Overlay.AllApps },
+                onOpenSettings = { openCustomize(CustomizeTab.LAYOUT) },
+                onRefresh = { state.requestRefresh() }
+            )
+            Spacer(Modifier.height(10.dp))
+            Header(
+                page = page,
+                pages = pages,
+                onPage = { page = it },
+                onAddPage = {
+                    if (pages < Tile.MAX_PAGES) {
+                        state.store.update {
+                            it.copy(pages = (it.pages + 1).coerceAtMost(Tile.MAX_PAGES))
+                        }
+                        page = pages
+                    }
+                },
+                onRemovePage = {
+                    val target = pages - 1
+                    if (target >= 1) {
+                        state.store.update { current ->
+                            current.copy(
+                                pages = target,
+                                // Tiles on the removed page move back to page 0 rather than vanish.
+                                tiles = current.tiles.map {
+                                    if (it.page >= target) it.copy(page = 0) else it
+                                }
+                            )
+                        }
+                        page = (page).coerceAtMost(target - 1)
+                    }
+                },
+                onAllApps = { overlay = Overlay.AllApps },
+                onCustomize = { openCustomize(CustomizeTab.LAYOUT) }
+            )
 
             if (config.banner.enabled) {
                 Spacer(Modifier.height(12.dp))
-                // Market data scrolls with the headlines, so the banner carries news *and* numbers.
-                val quoteLines = state.quotes.values.sortedBy { it.symbol }.map { quote ->
-                    if (quote.error != null) {
-                        "${quote.symbol} —"
-                    } else {
-                        String.format(
-                            Locale.US,
-                            "%s %s %+.2f%%",
-                            quote.symbol,
-                            formatPrice(quote.price),
-                            quote.changePct
-                        )
-                    }
-                }
                 NewsBanner(
-                    headlines = state.headlines,
-                    extraLines = config.banner.extraLines + quoteLines,
-                    speedDp = config.banner.speedDp
+                    items = state.tickerItems,
+                    speedDp = config.banner.speedDp,
+                    onOpenLink = { url -> state.openUrl(url) }
                 )
             }
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(14.dp))
 
-            TilesGrid(
-                config = config,
-                state = state,
-                firstFocus = firstFocus,
-                onOpenTile = { tile ->
-                    when (tile.kind) {
-                        TileKind.APP -> state.launch(tile.packageName)
-                        TileKind.FOLDER -> overlay = Overlay.Folder(tile)
-                        TileKind.WEB -> overlay = Overlay.WebFull(tile)
-                        TileKind.MARKET -> {
-                            editTile = tile
-                            overlay = Overlay.Customize
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                PageGrid(
+                    config = config,
+                    tiles = config.tilesOn(page),
+                    page = page,
+                    state = state,
+                    firstFocus = firstFocus,
+                    onOpenTile = { tile ->
+                        when (tile.kind) {
+                            TileKind.APP -> state.launch(tile.packageName)
+                            TileKind.FOLDER -> overlay = Overlay.Folder(tile)
+                            TileKind.WEB -> overlay = Overlay.WebFull(tile)
+                            TileKind.MARKET -> openCustomize(CustomizeTab.TILES, tile)
                         }
-                    }
-                },
-                onEditTile = { tile ->
-                    editTile = tile
-                    overlay = Overlay.Customize
-                }
-            )
+                    },
+                    onEditTile = { tile -> openCustomize(CustomizeTab.TILES, tile) }
+                )
+            }
 
-            Spacer(Modifier.weight(1f))
-            HintBar()
+            if (config.bottomBar.enabled) {
+                Spacer(Modifier.height(10.dp))
+                BottomBar(
+                    settings = config.bottomBar,
+                    values = state.slotValues,
+                    onSlotClick = { slot ->
+                        if (slot.actionUrl.isNotBlank()) state.openUrl(slot.actionUrl)
+                        else openCustomize(CustomizeTab.BOTTOM)
+                    },
+                    onConfigure = { openCustomize(CustomizeTab.BOTTOM) }
+                )
+            }
         }
 
         when (val current = overlay) {
             Overlay.None -> Unit
+            Overlay.Alerts -> AlertsOverlay(
+                onOpenApp = { pkg -> state.launch(pkg) },
+                onClose = { overlay = Overlay.None }
+            )
+            Overlay.AllApps -> AppDrawerOverlay(
+                state = state,
+                onLaunch = { pkg -> state.launch(pkg) },
+                onAddToHome = { pkg ->
+                    state.store.update { current ->
+                        current.copy(
+                            tiles = current.tiles + Tile.app(
+                                pkg,
+                                state.apps.labelOf(pkg),
+                                page = page
+                            )
+                        )
+                    }
+                },
+                onClose = { overlay = Overlay.None }
+            )
             Overlay.Customize -> CustomizeOverlay(
                 state = state,
+                initialTab = customizeTab,
                 initialEditTileId = editTile?.id,
+                currentPage = page,
                 onClose = {
                     overlay = Overlay.None
                     editTile = null
@@ -188,7 +297,15 @@ fun HomeScreen(state: LauncherState) {
 }
 
 @Composable
-private fun Header(config: LauncherConfig, onCustomize: () -> Unit) {
+private fun Header(
+    page: Int,
+    pages: Int,
+    onPage: (Int) -> Unit,
+    onAddPage: () -> Unit,
+    onRemovePage: () -> Unit,
+    onAllApps: () -> Unit,
+    onCustomize: () -> Unit
+) {
     val colors = LocalLauncherColors.current
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -207,32 +324,33 @@ private fun Header(config: LauncherConfig, onCustomize: () -> Unit) {
             fontWeight = FontWeight.Bold,
             letterSpacing = 3.sp
         )
-        Spacer(Modifier.weight(1f))
-        if (config.showClock) {
-            Clock()
-            Spacer(Modifier.width(20.dp))
+        Spacer(Modifier.width(18.dp))
+
+        // Page indicators: every page is one focusable chip, so the D-pad can flip pages.
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            repeat(pages) { index ->
+                TvButton(
+                    text = "${index + 1}",
+                    onClick = { onPage(index) },
+                    primary = index == page
+                )
+            }
+            if (pages < Tile.MAX_PAGES) TvButton("+", onAddPage)
+            if (pages > 1) TvButton("−", onRemovePage)
         }
+
+        Spacer(Modifier.weight(1f))
+        TvButton("All apps", onAllApps)
+        Spacer(Modifier.width(8.dp))
         TvButton("Customize", onCustomize, primary = false)
     }
 }
 
 @Composable
-private fun Clock() {
-    val colors = LocalLauncherColors.current
-    val formatter = remember { SimpleDateFormat("EEE d MMM · HH:mm", Locale.getDefault()) }
-    var text by remember { mutableStateOf(formatter.format(Date())) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            text = formatter.format(Date())
-            delay(15_000)
-        }
-    }
-    Text(text, color = colors.textMuted, fontSize = 14.sp)
-}
-
-@Composable
-private fun TilesGrid(
+private fun PageGrid(
     config: LauncherConfig,
+    tiles: List<Tile>,
+    page: Int,
     state: LauncherState,
     firstFocus: FocusRequester,
     onOpenTile: (Tile) -> Unit,
@@ -240,82 +358,65 @@ private fun TilesGrid(
 ) {
     val colors = LocalLauncherColors.current
 
-    Box(Modifier.fillMaxWidth()) {
-        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val spacing = 14.dp
-            val available = maxWidth.value
-            val unit = (120.dp * config.iconScale + spacing).value
-            val columns = (available / unit).toInt().coerceIn(2, 12)
-            val tileWidth = ((available - spacing.value * (columns - 1)) / columns).dp
-            val labelSpace = if (config.showLabels) 32.dp else 0.dp
-            val tileHeight = tileWidth * 0.92f + labelSpace
-            val gridHeight = tileHeight * config.rows + spacing * (config.rows - 1).coerceAtLeast(0)
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+        val spacing = 14.dp
+        val available = maxWidth.value
+        val unit = (120.dp * config.iconScale + spacing).value
+        val columns = (available / unit).toInt().coerceIn(2, 12)
+        val tileWidth = ((available - spacing.value * (columns - 1)) / columns).dp
+        val labelSpace = if (config.showLabels) 32.dp else 0.dp
+        val tileHeight = tileWidth * 0.92f + labelSpace
+        val fitRows = (((maxHeight.value + spacing.value) / (tileHeight.value + spacing.value))
+            .toInt()).coerceAtLeast(1)
+        val rows = config.rows.coerceIn(1, fitRows)
+        val gridHeight = tileHeight * rows + spacing * (rows - 1).coerceAtLeast(0)
 
-            if (config.tiles.isEmpty()) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().height(180.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        "Your home screen is empty",
-                        color = colors.text,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold
+        if (tiles.isEmpty()) {
+            Column(
+                modifier = Modifier.fillMaxWidth().height(140.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    "Page ${page + 1} is empty",
+                    color = colors.text,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Press A for All apps, or MENU for Customize → Tiles to add apps, folders, widgets and charts",
+                    color = colors.textMuted,
+                    fontSize = 12.sp
+                )
+            }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(columns),
+                state = rememberLazyGridState(),
+                horizontalArrangement = Arrangement.spacedBy(spacing),
+                verticalArrangement = Arrangement.spacedBy(spacing),
+                modifier = Modifier.fillMaxWidth().height(gridHeight)
+            ) {
+                items(
+                    count = tiles.size,
+                    key = { index -> tiles[index].id },
+                    span = { index -> GridItemSpan(tiles[index].span.coerceIn(1, columns)) }
+                ) { index ->
+                    val tile = tiles[index]
+                    TileView(
+                        tile = tile,
+                        state = state,
+                        showLabels = config.showLabels,
+                        iconScale = config.iconScale,
+                        onOpen = { onOpenTile(tile) },
+                        onMenu = { onEditTile(tile) },
+                        modifier = Modifier.height(tileHeight).fillMaxWidth(),
+                        focusRequester = if (index == 0) firstFocus else null
                     )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "Press MENU (or C) to add apps, folders, widgets and market tiles",
-                        color = colors.textMuted,
-                        fontSize = 13.sp
-                    )
-                }
-            } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(columns),
-                    state = rememberLazyGridState(),
-                    horizontalArrangement = Arrangement.spacedBy(spacing),
-                    verticalArrangement = Arrangement.spacedBy(spacing),
-                    modifier = Modifier.fillMaxWidth().height(gridHeight)
-                ) {
-                    items(
-                        count = config.tiles.size,
-                        key = { index -> config.tiles[index].id },
-                        span = { index ->
-                            GridItemSpan(
-                                config.tiles[index].span.coerceIn(1, columns)
-                            )
-                        }
-                    ) { index ->
-                        val tile = config.tiles[index]
-                        TileView(
-                            tile = tile,
-                            state = state,
-                            showLabels = config.showLabels,
-                            iconScale = config.iconScale,
-                            onOpen = { onOpenTile(tile) },
-                            onMenu = { onEditTile(tile) },
-                            modifier = Modifier.height(tileHeight).fillMaxWidth(),
-                            focusRequester = if (index == 0) firstFocus else null
-                        )
-                    }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun HintBar() {
-    val colors = LocalLauncherColors.current
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            "D-pad navigate   ·   OK open   ·   MENU edit tile   ·   C customize   ·   Back closes overlays",
-            color = colors.textMuted,
-            fontSize = 11.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }
 

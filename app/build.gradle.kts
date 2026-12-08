@@ -52,5 +52,9 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    // HTML scraping for the banner's web-page sources (CSS selectors, no WebView needed).
+    implementation("org.jsoup:jsoup:1.17.2")
+    // Embedded JS engine for user scrape snippets in tickers and bottom-bar slots.
+    implementation("org.mozilla:rhino:1.7.14")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

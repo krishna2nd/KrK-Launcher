@@ -76,18 +76,25 @@ fun TileView(
         modifier = modifier,
         focusRequester = focusRequester,
         containerColor = if (kind == TileKind.MARKET) colors.surface else background,
-        borderColor = if (kind == TileKind.MARKET) colors.accent.copy(alpha = 0.55f) else colors.focusRing,
+        borderColor = when {
+            tile.accent != 0L -> Color(tile.accent).copy(alpha = 0.75f)
+            kind == TileKind.MARKET -> colors.accent.copy(alpha = 0.55f)
+            else -> colors.focusRing
+        },
         onClick = onOpen,
         onMenu = onMenu
     ) { focused ->
         Box(Modifier.fillMaxSize()) {
-            if (kind == TileKind.MARKET) {
+            if (kind == TileKind.MARKET || tile.accent != 0L) {
                 Box(
                     Modifier
                         .fillMaxSize()
                         .background(
                             Brush.linearGradient(
-                                listOf(accent.copy(alpha = 0.28f), Color.Transparent)
+                                listOf(
+                                    accent.copy(alpha = if (kind == TileKind.MARKET) 0.28f else 0.18f),
+                                    Color.Transparent
+                                )
                             )
                         )
                 )
@@ -96,7 +103,7 @@ fun TileView(
                 TileKind.APP -> AppTile(tile, state, showLabels, iconScale)
                 TileKind.FOLDER -> FolderTile(tile, state, showLabels, focused)
                 TileKind.MARKET -> MarketTile(tile, state)
-                TileKind.WEB -> WebTile(tile, state)
+                TileKind.WEB -> WebTile(tile, state, onOpen)
             }
             if (focused) {
                 Text(
@@ -114,7 +121,9 @@ fun TileView(
 @Composable
 private fun AppTile(tile: Tile, state: LauncherState, showLabels: Boolean, iconScale: Float) {
     val colors = LocalLauncherColors.current
-    val bitmap = remember(tile.packageName) { state.apps.icon(tile.packageName) }
+    val bitmap = remember(tile.packageName, tile.iconUri) {
+        state.apps.iconFromUri(tile.iconUri) ?: state.apps.icon(tile.packageName)
+    }
     val label = remember(tile.packageName, tile.label) {
         tile.label.ifBlank { state.apps.labelOf(tile.packageName) }
     }
@@ -281,7 +290,7 @@ private fun MarketTile(tile: Tile, state: LauncherState) {
 }
 
 @Composable
-private fun WebTile(tile: Tile, state: LauncherState) {
+private fun WebTile(tile: Tile, state: LauncherState, onOpen: () -> Unit) {
     val colors = LocalLauncherColors.current
     if (tile.html.isBlank()) {
         Box(Modifier.fillMaxSize().padding(10.dp), contentAlignment = Alignment.Center) {
@@ -312,7 +321,9 @@ private fun WebTile(tile: Tile, state: LauncherState) {
             html = tile.html,
             interactive = false,
             modifier = Modifier.fillMaxSize(),
-            onOpenApp = { pkg -> state.launch(pkg) }
+            onOpenApp = { pkg -> state.launch(pkg) },
+            // A preview tile still swallows touches; give the mouse a way in.
+            onTap = onOpen
         )
     }
 }

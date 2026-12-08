@@ -3,6 +3,8 @@ package com.tilelauncher.tv.data
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
@@ -16,6 +18,8 @@ class AppsRepository(private val context: Context) {
 
     private val pm: PackageManager = context.packageManager
     private val iconCache = HashMap<String, ImageBitmap>()
+    private val bannerCache = HashMap<String, ImageBitmap?>()
+    private val customIconCache = HashMap<String, ImageBitmap?>()
 
     fun loadApps(): List<AppEntry> {
         val found = LinkedHashMap<String, String>()
@@ -44,6 +48,35 @@ class AppsRepository(private val context: Context) {
             pm.getApplicationIcon(packageName).toBitmap(144, 144).asImageBitmap()
         }.getOrNull() ?: return null
         iconCache[packageName] = bitmap
+        return bitmap
+    }
+
+    /**
+     * TV banner (320×180) for the All Apps grid, when the app ships one.
+     * Null means "use the icon" — phone-only apps have no banner.
+     */
+    fun banner(packageName: String): ImageBitmap? {
+        if (bannerCache.containsKey(packageName)) return bannerCache[packageName]
+        val bitmap = runCatching {
+            @Suppress("DEPRECATION")
+            val info = pm.getApplicationInfo(packageName, 0)
+            if (info.banner == 0) return@runCatching null
+            pm.getDrawable(packageName, info.banner, info)?.toBitmap(320, 180)?.asImageBitmap()
+        }.getOrNull()
+        bannerCache[packageName] = bitmap
+        return bitmap
+    }
+
+    /** A user-picked icon image (content:// URI) for a tile. */
+    fun iconFromUri(uri: String): ImageBitmap? {
+        if (uri.isBlank()) return null
+        if (customIconCache.containsKey(uri)) return customIconCache[uri]
+        val bitmap = runCatching {
+            context.contentResolver.openInputStream(Uri.parse(uri))?.use { stream ->
+                BitmapFactory.decodeStream(stream)?.asImageBitmap()
+            }
+        }.getOrNull()
+        customIconCache[uri] = bitmap
         return bitmap
     }
 
