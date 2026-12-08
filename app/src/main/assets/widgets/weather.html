@@ -1,0 +1,57 @@
+<!doctype html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <style>
+    html,body{margin:0;height:100%;overflow:hidden;background:transparent;
+      color:#EAF0FA;font-family:system-ui,sans-serif}
+    .wrap{height:100%;box-sizing:border-box;padding:10px 12px;display:flex;flex-direction:column;
+      justify-content:center;gap:4px}
+    .city{font-size:clamp(9px,5vh,12px);opacity:.6;letter-spacing:1px;text-transform:uppercase}
+    .temp{font-size:clamp(20px,30vh,40px);font-weight:700;line-height:1}
+    .cond{font-size:clamp(10px,6vh,13px);opacity:.8}
+    .meta{font-size:clamp(9px,5vh,11px);opacity:.5}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="city" id="city">New Delhi</div>
+    <div class="temp" id="temp">—</div>
+    <div class="cond" id="cond">&nbsp;</div>
+    <div class="meta" id="meta">&nbsp;</div>
+  </div>
+  <script>
+    // Change this to your city
+    var PLACE = 'New Delhi';
+    var LAT = 28.6139;
+    var LON = 77.2090;
+
+    var CODES = {
+      0: 'Clear sky', 1: 'Mainly clear', 2: 'Partly cloudy', 3: 'Overcast',
+      45: 'Fog', 48: 'Fog', 51: 'Light drizzle', 53: 'Drizzle', 55: 'Heavy drizzle',
+      61: 'Light rain', 63: 'Rain', 65: 'Heavy rain', 71: 'Light snow', 73: 'Snow',
+      75: 'Heavy snow', 80: 'Rain showers', 81: 'Rain showers', 82: 'Violent showers',
+      95: 'Thunderstorm', 96: 'Thunderstorm', 99: 'Thunderstorm'
+    };
+
+    function load() {
+      document.getElementById('city').textContent = PLACE;
+      fetch('https://api.open-meteo.com/v1/forecast?latitude=' + LAT + '&longitude=' + LON +
+            '&current=temperature_2m,relative_humidity_2m,weather_code&timezone=auto')
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          var c = j.current || {};
+          document.getElementById('temp').textContent = Math.round(c.temperature_2m) + '°';
+          document.getElementById('cond').textContent = CODES[c.weather_code] || 'Weather';
+          document.getElementById('meta').textContent = 'Humidity ' + c.relative_humidity_2m + '%';
+        })
+        .catch(function () {
+          document.getElementById('temp').textContent = 'offline';
+        });
+    }
+
+    load();
+    setInterval(load, 600000);
+  </script>
+</body>
+</html>

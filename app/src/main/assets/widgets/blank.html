@@ -1,0 +1,26 @@
+<!doctype html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <style>
+    html,body{margin:0;height:100%;overflow:hidden;background:transparent;
+      color:#EAF0FA;font-family:system-ui,sans-serif}
+    .wrap{height:100%;display:flex;flex-direction:column;align-items:center;
+      justify-content:center;gap:6px}
+    h1{font-size:clamp(14px,18vh,22px);margin:0}
+    p{font-size:clamp(9px,9vh,12px);opacity:.55;margin:0}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1 id="title">Hello TV</h1>
+    <p id="sub">Edit me in Customize → Tiles → Edit</p>
+  </div>
+  <script>
+    // window.TileTV.openApp('com.netflix.ninja') launches an app from a widget
+    var hour = new Date().getHours();
+    document.getElementById('title').textContent =
+      hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  </script>
+</body>
+</html>

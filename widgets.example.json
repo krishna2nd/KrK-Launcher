@@ -1,0 +1,14 @@
+{
+  "widgets": [
+    {
+      "title": "Markets",
+      "span": 2,
+      "html": "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'><style>html,body{margin:0;height:100%;background:transparent;color:#EAF0FA;font-family:system-ui,sans-serif;overflow:hidden}.w{height:100%;display:flex;flex-direction:column;justify-content:center;padding:0 12px;gap:6px}.r{display:flex;justify-content:space-between;font-size:13px}.g{color:#3ED598}.r2{color:#F2557B}</style></head><body><div class='w'><div class='r'><b>BTC</b><span id='btc'>—</span></div><div class='r2' style='font-size:11px' id='chg'>&nbsp;</div></div><script>fetch('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd&include_24hr_change=true').then(function(r){return r.json()}).then(function(j){var c=j.bitcoin;document.getElementById('btc').textContent='$'+c.usd.toLocaleString();document.getElementById('chg').textContent=(c.usd_24h_change>=0?'+':'')+c.usd_24h_change.toFixed(2)+'% 24h';});</script></body></html>"
+    },
+    {
+      "title": "Now playing",
+      "span": 2,
+      "html": "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'><style>html,body{margin:0;height:100%;background:transparent;color:#EAF0FA;font-family:system-ui,sans-serif;overflow:hidden}.w{height:100%;display:flex;align-items:center;gap:10px;padding:0 12px}.d{width:44px;height:44px;border-radius:8px;background:linear-gradient(135deg,#4C8DFF,#2ED3A6)}.t{font-size:13px;font-weight:600}.s{font-size:11px;opacity:.6}</style></head><body><div class='w'><div class='d'></div><div><div class='t'>Your playlist</div><div class='s'>Use TileTV.openApp('com.spotify.tv.android')</div></div></div></body></html>"
+    }
+  ]
+}

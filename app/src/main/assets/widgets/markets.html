@@ -1,0 +1,83 @@
+<!doctype html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <style>
+    html,body{margin:0;height:100%;overflow:hidden;background:transparent;
+      color:#EAF0FA;font-family:system-ui,sans-serif}
+    .wrap{height:100%;box-sizing:border-box;padding:8px 10px;display:flex;flex-direction:column}
+    .head{display:flex;align-items:baseline;gap:8px}
+    .sym{font-weight:700;font-size:clamp(11px,7vh,16px);letter-spacing:1px}
+    .px{margin-left:auto;font-weight:600;font-size:clamp(12px,8vh,18px)}
+    .chg{font-size:clamp(9px,5.5vh,12px);opacity:.9}
+    canvas{flex:1;width:100%;min-height:24px}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="head"><span class="sym" id="sym">BTC</span><span class="px" id="px">—</span></div>
+    <div class="chg" id="chg">&nbsp;</div>
+    <canvas id="c"></canvas>
+  </div>
+  <script>
+    // Change these to watch other coins (CoinGecko ids)
+    var SYMBOL_ID = 'bitcoin';
+    var TICKER = 'BTC';
+
+    function draw(series, up) {
+      var c = document.getElementById('c');
+      var dpr = window.devicePixelRatio || 1;
+      c.width = c.clientWidth * dpr;
+      c.height = c.clientHeight * dpr;
+      var ctx = c.getContext('2d');
+      ctx.clearRect(0, 0, c.width, c.height);
+      if (!series || series.length < 2) return;
+      var mn = Math.min.apply(null, series), mx = Math.max.apply(null, series);
+      var range = (mx - mn) || 1;
+      var col = up ? '#3ED598' : '#F2557B';
+      var g = ctx.createLinearGradient(0, 0, 0, c.height);
+      g.addColorStop(0, col + '55');
+      g.addColorStop(1, col + '00');
+      ctx.beginPath();
+      series.forEach(function (v, i) {
+        var x = i * (c.width / (series.length - 1));
+        var y = c.height - ((v - mn) / range) * c.height;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2 * dpr;
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+      ctx.lineTo(c.width, c.height);
+      ctx.lineTo(0, c.height);
+      ctx.closePath();
+      ctx.fillStyle = g;
+      ctx.fill();
+    }
+
+    function load() {
+      document.getElementById('sym').textContent = TICKER;
+      fetch('https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=' + SYMBOL_ID +
+            '&sparkline=true&price_change_percentage=24h')
+        .then(function (r) { return r.json(); })
+        .then(function (arr) {
+          var coin = arr[0];
+          if (!coin) return;
+          var change = coin.price_change_percentage_24h || 0;
+          document.getElementById('px').textContent = '$' + coin.current_price.toLocaleString();
+          var chg = document.getElementById('chg');
+          chg.textContent = (change >= 0 ? '+' : '') + change.toFixed(2) + '% 24h';
+          chg.style.color = change >= 0 ? '#3ED598' : '#F2557B';
+          draw(coin.sparkline_in_7d.price, change >= 0);
+        })
+        .catch(function () {
+          document.getElementById('px').textContent = 'offline';
+        });
+    }
+
+    load();
+    setInterval(load, 60000);
+    window.addEventListener('resize', load);
+  </script>
+</body>
+</html>

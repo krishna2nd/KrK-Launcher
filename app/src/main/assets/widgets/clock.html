@@ -1,0 +1,34 @@
+<!doctype html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <style>
+    html,body{margin:0;height:100%;overflow:hidden;background:transparent;
+      color:#EAF0FA;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+    .wrap{height:100%;box-sizing:border-box;display:flex;flex-direction:column;
+      justify-content:center;padding:0 7%}
+    .time{font-size:clamp(24px,44vh,64px);font-weight:700;line-height:1;letter-spacing:-1px}
+    .date{margin-top:6px;font-size:clamp(10px,8vh,16px);opacity:.62}
+    .bar{margin-top:12px;height:4px;border-radius:2px;
+      background:linear-gradient(90deg,#4C8DFF,#2ED3A6 55%,#FFB84C)}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="time" id="t">--:--</div>
+    <div class="date" id="d"></div>
+    <div class="bar"></div>
+  </div>
+  <script>
+    function tick() {
+      var n = new Date();
+      document.getElementById('t').textContent =
+        n.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      document.getElementById('d').textContent =
+        n.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' });
+    }
+    tick();
+    setInterval(tick, 1000);
+  </script>
+</body>
+</html>
